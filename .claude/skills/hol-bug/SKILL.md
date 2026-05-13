@@ -1,12 +1,12 @@
 ---
 name: hol-bug
-description: "Plant subtle multi-file bugs in a HOL lab app. Bugs span 2-3 files, are diagnosable from symptoms, have a clear 'aha' moment, and can be caught by a test."
+description: "Plant subtle cross-file logic bugs in a hands-on lab (HOL) app for a debugging exercise. Introduces wrong comparison operators, incorrect query filters, bad schema defaults, or flawed aggregation across 2-3 files so symptoms appear in tests/API responses while the root cause lives elsewhere. Use when creating a debugging challenge, hands-on lab, workshop exercise, coding bootcamp bug hunt, or practice debugging scenario for participants using Claude Code."
 argument-hint: "<number-of-bugs (default: 2)>"
 ---
 
 # HOL Bug Maker
 
-You are planting bugs in a HOL lab app for a debugging exercise. Participants will use Claude Code to find and fix these bugs (Act 2, ~20 min). The bugs must be subtle enough to require real diagnosis but fair enough to have a satisfying "aha" moment.
+Plant bugs in a HOL lab app for a debugging exercise (Act 2, ~20 min). Bugs must be subtle enough to require real diagnosis but fair enough to produce a satisfying "aha" moment.
 
 ## Input
 
@@ -14,85 +14,41 @@ You are planting bugs in a HOL lab app for a debugging exercise. Participants wi
 
 ## Step 1: Map Data Flows
 
-Read ALL source files and map every data flow path through the app:
-
-```
-Router (receives request, validates via schema)
-  → Service (business logic, queries)
-    → Model (ORM, database operations)
-      → Schema (serializes response)
-```
-
-For each flow, note:
-- Which files are involved
-- Where business logic decisions happen (conditionals, calculations, filters)
-- Where data transformations occur (mapping, aggregation, formatting)
-- Where defaults or fallbacks are applied
+Read ALL source files and map every data flow path: Router → Service → Model → Schema. For each flow, note where business logic decisions, data transformations, and defaults occur.
 
 ## Step 2: Select Injection Points
 
-Choose injection points that meet ALL criteria:
+Each injection point must satisfy **all** of these:
+- Spans 2-3 files (root cause in one, symptoms in another)
+- App starts and mostly works (no syntax/import errors)
+- At least one existing test fails or API returns wrong data
+- Diagnosable via code tracing in ~15 min with Claude Code
+- Produces a satisfying "aha" when the root cause is found
+- A regression test can be written to catch it
+- Does NOT break app startup, cause data corruption, or require domain expertise
 
-### Must Have
-- [ ] **Spans 2-3 files** — the root cause is in one file, but the symptoms show in another
-- [ ] **No syntax errors** — the app starts and mostly works
-- [ ] **Visible symptoms** — at least one existing test fails, or API returns wrong data
-- [ ] **Diagnosable** — a developer using Claude Code can trace from symptom to cause in ~15 min
-- [ ] **Satisfying "aha"** — the root cause makes you go "oh, I see" not "that's random"
-- [ ] **Testable** — a regression test can be written to catch it
-
-### Must NOT
-- [ ] Break app startup (import errors, missing tables)
-- [ ] Cause data corruption or security issues
-- [ ] Be findable by just reading one file
-- [ ] Be a typo or syntax error
-- [ ] Require domain expertise to understand
-
-### Additional constraint for stretch bugs
-A stretch bug must be **safe to leave unfixed** if a participant runs out of time. It must NOT block Acts 3-4 — meaning the feature build exercise must still be completable with the stretch bug present. In practice this means the stretch bug should affect a different data flow or endpoint than the one used by the recommended feature.
+**Stretch bugs** must also be safe to leave unfixed — they must not block Acts 3-4, so they should affect a different data flow than the recommended feature.
 
 ## Step 3: Bug Pattern Catalog
 
-Choose from these patterns (adapt to the specific codebase):
+| Pattern | Root Cause | Example | Spans |
+|---------|-----------|---------|-------|
+| **Wrong tier/category logic** | Service uses wrong comparison on tier/status field | `tier == "silver"` instead of `"gold"`, or `<=` vs `<` on threshold | `services/` → `routers/` → `models.py` |
+| **Query filter error** | Wrong operator or missing condition in DB query | Date filter uses `<` instead of `<=`, excluding boundary day | `services/` → `routers/` |
+| **Schema default override** | Pydantic schema has wrong default silently overriding DB values | `discount: float = 0.0` instead of `Optional[float] = None` | `schemas.py` → `services/` → `routers/` |
+| **Wrong aggregation/sort** | Computation uses wrong field or wrong order | Sorting by `created_at` instead of `departure_date` | `services/` → `routers/` |
+| **Relationship traversal error** | Wrong join condition or missing eager load | Filtering `guest_id` on wrong table, empty nested data | `models.py` or `services/` → `routers/` |
 
-### Pattern A: Wrong Tier/Category Logic
-**Where:** Service layer applies wrong business logic based on a tier, category, or status field.
-**Example:** Gold-tier guests get Silver-tier pricing because the service checks `tier == "silver"` instead of `tier == "gold"`, or uses `<=` instead of `<` on a threshold.
-**Spans:** `services/*.py` (root cause) + `routers/*.py` (wrong response) + `models.py` (tier definition)
-**Symptoms:** Tests comparing expected vs actual pricing/discounts fail. API returns wrong values for specific tier.
-
-### Pattern B: Query Filter Error
-**Where:** A database query uses the wrong comparison operator or misses a condition.
-**Example:** Date range filter uses `<` instead of `<=`, excluding the last day. Or a filter applies to the wrong field.
-**Spans:** `services/*.py` (root cause in query) + `routers/*.py` (missing results in response)
-**Symptoms:** Search/filter endpoint returns fewer results than expected. Edge-case test fails.
-
-### Pattern C: Schema Default Override
-**Where:** A Pydantic schema has a wrong default value that silently overrides user input or database values.
-**Example:** `discount_percent: float = 0.0` when it should be `Optional[float] = None`, causing all records to show 0% discount unless explicitly set.
-**Spans:** `schemas.py` (root cause) + `services/*.py` (uses schema) + `routers/*.py` (serves wrong data)
-**Symptoms:** API returns unexpected defaults. Tests checking specific field values fail.
-
-### Pattern D: Wrong Aggregation/Sort
-**Where:** A computation in the service layer uses the wrong field, wrong order, or wrong aggregation.
-**Example:** Sorting by `created_at` instead of `departure_date`, or summing `base_price` instead of `total_price`.
-**Spans:** `services/*.py` (root cause) + `routers/*.py` (wrong order/total in response)
-**Symptoms:** List endpoints return data in unexpected order. Summary endpoints show wrong totals.
-
-### Pattern E: Relationship Traversal Error
-**Where:** Code follows the wrong relationship or misses a join condition.
-**Example:** Fetching a guest's bookings but filtering by `guest_id` on the wrong table, or missing an eager load causing empty nested data.
-**Spans:** `services/*.py` or `models.py` (root cause) + `routers/*.py` (incomplete response)
-**Symptoms:** Nested data missing or showing wrong related records.
+Adapt patterns to the specific codebase.
 
 ## Step 4: Implement Bugs
 
 For each bug:
 
-1. **Make the code change** — a small, targeted edit (typically 1-3 lines changed per file)
-2. **Verify the app still starts** — `uv run uvicorn main:app --reload` should work
-3. **Verify symptoms are visible** — run `uv run pytest` and confirm the right tests fail with useful (not cryptic) error messages
-4. **Document the answer key**
+1. Make a small, targeted edit (1-3 lines per file)
+2. Verify the app still starts: `uv run uvicorn main:app --reload`
+3. Verify symptoms are visible: `uv run pytest` — confirm the right tests fail with useful error messages
+4. Document the answer key
 
 ## Step 5: Write Answer Keys
 
@@ -108,19 +64,16 @@ FACILITATOR ONLY — Do not share with participants.
 ## Bug 1: {Short Name}
 
 **Difficulty:** Standard
-**Symptom:** {What the participant sees — which test fails, what API returns wrong}
+**Symptom:** {Which test fails, what API returns wrong}
 
 **Root Cause:** {1-2 sentence explanation}
 
 **Affected Files:**
-- `{file1}` line {N} — {what's wrong here}
-- `{file2}` line {N} — {how it manifests here}
+- `{file1}` line {N} — {what's wrong}
+- `{file2}` line {N} — {how it manifests}
 
 **The Fix:**
 ```diff
---- a/{file1}
-+++ b/{file1}
-@@ ...
 - {buggy line}
 + {fixed line}
 ```
@@ -128,7 +81,6 @@ FACILITATOR ONLY — Do not share with participants.
 **Regression Test:**
 ```python
 def test_{bug_name}_regression():
-    # This test would have caught the bug
     ...
 ```
 
@@ -137,15 +89,7 @@ def test_{bug_name}_regression():
 - After 15 min: "The issue is in the {service/schema/query} layer"
 ```
 
-Repeat for each bug. If planting 2 bugs, label the second as:
-
-```markdown
-## Bug 2: {Short Name} *(Stretch)*
-
-**Difficulty:** Stretch
-```
-
-Mark stretch bugs clearly so facilitators can skip them for time-constrained or less-experienced audiences. The first bug should always be the primary one that fits within the 20-min Act 2 window.
+For a second bug, label it `## Bug 2: {Short Name} *(Stretch)*` with `**Difficulty:** Stretch`. The primary bug should always fit within the 20-min Act 2 window; mark stretch bugs clearly so facilitators can skip them.
 
 ## Step 6: Verify Final State
 
@@ -154,7 +98,4 @@ uv run pytest  # Some tests should fail — document which ones
 uv run uvicorn main:app --reload  # App should still start
 ```
 
-Report to the user:
-- How many bugs planted
-- Which tests fail (these are the symptoms participants will start from)
-- Brief description of each bug (without spoiling the "aha")
+Report: how many bugs planted, which tests fail, and a brief spoiler-free description of each bug.
